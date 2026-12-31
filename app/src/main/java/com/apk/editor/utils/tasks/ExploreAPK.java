@@ -42,6 +42,7 @@ public class ExploreAPK extends sExecutor {
     private final int mOptions;
     private final String mPackageName;
     private final Uri mUri;
+    private boolean mParseFailed = false;
 
     public ExploreAPK(String packageName, File apkFile, Uri uri, int options, Context context) {
         mPackageName = packageName;
@@ -84,7 +85,12 @@ public class ExploreAPK extends sExecutor {
             sFileUtils.mkdir(mExplorePath);
             sFileUtils.mkdir(mBackUpPath);
 
-            generateAppDetails();
+            if (!generateAppDetails()) {
+                mParseFailed = true;
+                sFileUtils.delete(mExplorePath);
+                Common.setFinishStatus(mContext);
+                return;
+            }
 
             APKEditorUtils.unzip(mAPKFile != null ? mAPKFile.getAbsolutePath() : sPackageUtils.getSourceDir(mPackageName, mContext), mExplorePath.getAbsolutePath());
             // Decompile dex file(s)
@@ -111,10 +117,14 @@ public class ExploreAPK extends sExecutor {
     }
 
     @SuppressLint("StringFormatInvalid")
-    private void generateAppDetails() {
+    private boolean generateAppDetails() {
         JSONObject mJSONObject = new JSONObject();
         APKParser mAPKParser = new APKParser();
-        mAPKParser.parse(mAPKFile != null ? mAPKFile.getAbsolutePath() : sPackageUtils.getSourceDir(mPackageName, mContext), mContext);
+        try {
+            mAPKParser.parse(mAPKFile != null ? mAPKFile.getAbsolutePath() : sPackageUtils.getSourceDir(mPackageName, mContext), mContext);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
 
         // Store basic information about the app
         try {
@@ -149,10 +159,15 @@ public class ExploreAPK extends sExecutor {
             sFileUtils.create(mJSONObject.toString(), mAPKDetailsFile);
         } catch (JSONException ignored) {
         }
+        return true;
     }
 
     @Override
     public void onPostExecute() {
+        if (mParseFailed) {
+            Common.setFinishStatus(mContext);
+            return;
+        }
         if (mExplorePath.exists()) {
             Common.setFinishStatus(mContext);
             Intent explorer = new Intent(mContext, APKExploreActivity.class);
